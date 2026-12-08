@@ -1,4 +1,12 @@
-# Pairing codes from your laptop using IAM / SigV4
+# Pair an RB1 dashcam
+
+## Pair from the Midlife Motor members page
+
+Sign in to the members paddock with an approved Google account and select **Get dashcam pairing QR**. On the parked dashcam phone, join unmetered Wi-Fi and scan the QR with the camera. Tap **Open RB1 Speed**, then **Pair this phone**. Each QR can enroll one phone within ten minutes. In **Settings → Camera & clips**, check the upload status or tap **Upload now on Wi-Fi**.
+
+Rollout requires the RB1 API release containing the local `pair-member` command, the matching MidlifeMotors members service on the shared host, and an RB1 Speed APK with the pairing-link handler. Deploy the API before enabling the members UI. The members service reads the deployed table name and region from `/etc/rb1/api.env`. The issuing member ID is recorded on the device enrollment. After enrollment the device renews its own credentials independently of the browser session.
+
+## Pairing codes from your laptop using IAM / SigV4
 
 The recommended owner workflow is a separate Lambda Function URL authenticated by AWS IAM. AWS validates Signature Version 4 before invoking the handler. It is not an anonymous code-generation API and it does not implement custom signature checking on EC2. The existing phone API, its enrollment format, and Android 1.6.0 stay unchanged.
 

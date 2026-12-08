@@ -152,6 +152,20 @@ public final class DashcamActivity extends Activity {
         }});
         button("Back to speedometer", content, new View.OnClickListener() { public void onClick(View view) { finish(); }});
         setContentView(scroll); scroll.requestApplyInsets();
+        String scanned = getIntent().getStringExtra("memberPairCode");
+        if (scanned != null) {
+            endpoint.setText("https://dashcam.midlifemotor.club");
+            code.setText(scanned);
+            scroll.post(new Runnable() { public void run() { scroll.smoothScrollTo(0, pair.getTop()); }});
+            new AlertDialog.Builder(this).setTitle("Pair this dashcam?")
+                .setMessage("Use this Midlife Motor membership for cloud uploads? Pairing replaces any existing device pairing.")
+                .setNegativeButton("Cancel", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface dialog, int which) { finish(); }
+                })
+                .setPositiveButton("Pair this phone", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface dialog, int which) { enroll(); }
+                }).show();
+        }
     }
     private void setAudioEnabled() {
         getSharedPreferences("dashcam", 0).edit().putBoolean("recordAudio", true).apply();
@@ -301,11 +315,15 @@ public final class DashcamActivity extends Activity {
                 if (network == null) throw new IllegalStateException("Connect to unmetered Wi-Fi first");
                 DeviceAuth.get(DashcamActivity.this).enroll(network, address, pairingCode);
                 getSharedPreferences("dashcam", 0).edit().putString("endpoint", DeviceAuth.validateEndpoint(address)).commit();
+                getIntent().removeExtra("memberPairCode");
                 UploadJob.schedule(DashcamActivity.this, true); message = "Phone paired";
-            } catch (Exception e) { message = "Pairing failed: " + e.getClass().getSimpleName(); }
+            } catch (DeviceAuth.ApiError e) {
+                message = e.status == 401 ? "Code expired or already used. Request a new QR code." : "Pairing failed (HTTP " + e.status + ")";
+            } catch (IllegalStateException e) { message = "Connect to unmetered Wi-Fi and tap Pair this phone again."; }
+            catch (Exception e) { message = "Pairing failed: " + e.getClass().getSimpleName(); }
             final String result = message;
             main.post(new Runnable() { public void run() {
-                if (isDestroyed()) return; pair.setEnabled(true); code.setText(""); Toast.makeText(DashcamActivity.this, result, Toast.LENGTH_LONG).show(); showStatus();
+                if (isDestroyed()) return; pair.setEnabled(true); if ("Phone paired".equals(result)) code.setText(""); Toast.makeText(DashcamActivity.this, result, Toast.LENGTH_LONG).show(); showStatus();
             }});
         }});
     }

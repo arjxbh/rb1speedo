@@ -1,6 +1,18 @@
 'use strict';
 const { database, objectStorage } = require('./aws.cjs');
 const { key, hash, random } = require('./core.cjs');
+async function issueMemberCode(db, memberId, now = Math.floor(Date.now() / 1000)) {
+  const code = random();
+  const expiresAt = now + 600;
+  const limitKey = key('MEMBER-PAIR#' + memberId);
+  const previous = await db.get(limitKey);
+  if (previous && previous.nextIssue > now) throw Object.assign(new Error('Wait before requesting another code'), { exitCode: 75 });
+  await db.transaction([
+    { key: limitKey, before: previous, after: { nextIssue: now + 30, expiresAt } },
+    { key: key('PAIR#' + hash(code)), before: null, after: { memberId, expiresAt, used: false } }
+  ]);
+  return { code, expiresAt };
+}
 async function main(args) {
   const db = database(process.env.RB1_TABLE, process.env.AWS_REGION || 'us-east-1');
   if (!process.env.RB1_TABLE) throw new Error('Set RB1_TABLE');
@@ -8,6 +20,8 @@ async function main(args) {
     const code = random(), expiresAt = Math.floor(Date.now() / 1000) + 600;
     await db.create(key('PAIR#' + hash(code)), { expiresAt, used: false });
     console.log(JSON.stringify({ code, expiresAt }));
+  } else if (args[0] === 'pair-member' && args.length === 2 && /^[1-9][0-9]{0,15}$/.test(args[1])) {
+    console.log(JSON.stringify(await issueMemberCode(db, args[1])));
   } else if (args[0] === 'list' && /^[a-f0-9-]{36}$/.test(args[1] || '') && args.length === 2) {
     const clips = await db.clips(args[1]);
     console.log(JSON.stringify(clips.map(c => ({ id: c.id, startedAt: c.startedAt, size: c.size, protected: !!c.protected, verified: !!c.verified })), null, 2));
@@ -19,7 +33,7 @@ async function main(args) {
     const k = key('DEVICE#' + args[1]), d = await db.get(k);
     if (!d) throw new Error('Unknown device');
     await db.cas(k, d, { ...d, revoked: true }); console.log('Device revoked');
-  } else throw new Error('Usage: node admin.cjs pair | revoke DEVICE_ID | list DEVICE_ID | download DEVICE_ID CLIP_ID');
+  } else throw new Error('Usage: node admin.cjs pair | pair-member MEMBER_ID | revoke DEVICE_ID | list DEVICE_ID | download DEVICE_ID CLIP_ID');
 }
-if (require.main === module) main(process.argv.slice(2)).catch(e => { console.error(e.message); process.exitCode = 1; });
-module.exports = { main };
+if (require.main === module) main(process.argv.slice(2)).catch(e => { console.error(e.message); process.exitCode = e.exitCode || 1; });
+module.exports = { main, issueMemberCode };

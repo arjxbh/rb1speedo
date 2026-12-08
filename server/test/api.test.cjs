@@ -46,6 +46,18 @@ test('one-time enrollment; expiry is enforced independently of DynamoDB TTL clea
   await assert.rejects(f.api('POST', '/v1/enroll', { code: f.device.code }), { status: 401 });
   f.advance(901); await assert.rejects(f.request('GET', '/v1/clips'), { status: 401 });
 });
+test('member QR redemption binds the issuing member and expires after ten minutes', async () => {
+  const { issueMemberCode } = require('../admin.cjs');
+  const f = await fixture();
+  const first = await issueMemberCode(f.db, '17', 1000000);
+  await assert.rejects(issueMemberCode(f.db, '17', 1000001), { exitCode: 75 });
+  const device = await f.api('POST', '/v1/enroll', { code: first.code, memberId: '23' });
+  assert.equal((await f.db.get(key('DEVICE#' + device.deviceId))).memberId, '17');
+  await assert.rejects(f.api('POST', '/v1/enroll', { code: first.code }), { status: 401 });
+  const second = await issueMemberCode(f.db, '23', 1000000);
+  f.advance(600);
+  await assert.rejects(f.api('POST', '/v1/enroll', { code: second.code }), { status: 401 });
+});
 test('refresh rotation survives a lost response and rejects unrelated credentials', async () => {
   const f = await fixture(), next = random();
   const body = { deviceId: f.device.deviceId, refreshToken: f.device.refreshToken, nextRefreshToken: next };

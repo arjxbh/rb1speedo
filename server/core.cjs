@@ -66,6 +66,7 @@ function createApi({ db, storage, now = () => Math.floor(Date.now() / 1000) }) {
       check(enrollment && !enrollment.used && enrollment.expiresAt > now(), 'Enrollment expired or used', 401);
       const deviceId = crypto.randomUUID(), refreshToken = random();
       const device = { id: deviceId, refreshHash: hash(refreshToken), refreshExpires: now() + 90 * 86400, revoked: false };
+      if (enrollment.memberId) device.memberId = enrollment.memberId;
       await db.transaction([
         { key: enrollmentKey, before: enrollment, after: { ...enrollment, used: true } },
         { key: key('DEVICE#' + deviceId), before: null, after: device }
