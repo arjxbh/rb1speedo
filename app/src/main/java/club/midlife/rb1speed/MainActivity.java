@@ -127,7 +127,11 @@ public class MainActivity extends Activity implements LocationListener {
         catch (Settings.SettingNotFoundException e) { timeout = "unavailable"; }
         String sensor = sensors.getDefaultSensor(Sensor.TYPE_LIGHT) == null ? "not available" :
             Float.isFinite(lux) ? String.format(Locale.US, "%.1f lux", lux) : "waiting for reading";
-        setText(debugText, "External power: " + (powered ? "connected" : "battery") +
+        String appVersion;
+        try { appVersion = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
+        catch (PackageManager.NameNotFoundException e) { appVersion = "unknown"; }
+        setText(debugText, "App version: " + appVersion +
+            "\nExternal power: " + (powered ? "connected" : "battery") +
             "\nKeep screen on: " + (keepOn ? "enabled" : "disabled — normal timeout") +
             "\nSystem timeout: " + timeout + "\n\n" + audio.volumeDiagnostics() +
             "\nGreeting used this screen session: " + (greetingShown ? "yes" : "no") +
