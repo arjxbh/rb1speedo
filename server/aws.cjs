@@ -17,6 +17,13 @@ function database(table, region) {
     async create(k, item) { await client.send(new PutCommand(write(k, null, item))); },
     async cas(k, before, after) { await client.send(new PutCommand(write(k, before, after))); return { ...after, ...k, version: before.version + 1 }; },
     async transaction(changes) { await client.send(new TransactWriteCommand({ TransactItems: changes.map(c => ({ Put: write(c.key, c.before, c.after) })) })); },
+    async page(pk, prefix, cursor, ascending, limit) {
+      const result = await client.send(new QueryCommand({ TableName: table, ConsistentRead: true,
+        KeyConditionExpression: 'pk = :pk AND begins_with(sk, :prefix)',
+        ExpressionAttributeValues: { ':pk': pk, ':prefix': prefix }, ScanIndexForward: ascending,
+        Limit: limit, ExclusiveStartKey: cursor ? { pk, sk: cursor } : undefined }));
+      return { items: result.Items || [], cursor: result.LastEvaluatedKey?.sk };
+    },
     async clips(device) {
       const out = []; let cursor;
       do {
@@ -37,7 +44,7 @@ function objectStorage(bucket, region, options = {}) {
     async abort(Key, UploadId) { await s3.send(new AbortMultipartUploadCommand({ ...base(Key), UploadId })); },
     async sign(Key, UploadId, PartNumber, ContentLength, ChecksumSHA256) {
       return getSignedUrl(s3, new UploadPartCommand({ ...base(Key), UploadId, PartNumber, ContentLength, ChecksumSHA256 }),
-        { expiresIn: 900, unhoistableHeaders: new Set(['x-amz-checksum-sha256']), signableHeaders: new Set(['content-length']) });
+        { expiresIn: 300, unhoistableHeaders: new Set(['x-amz-checksum-sha256']), signableHeaders: new Set(['content-length']) });
     },
     async parts(Key, UploadId) {
       const parts = []; let marker;
@@ -59,7 +66,9 @@ function objectStorage(bucket, region, options = {}) {
     },
     async copy(source, Key) { await s3.send(new CopyObjectCommand({ ...base(Key),
       CopySource: `${bucket}/${source.split('/').map(encodeURIComponent).join('/')}`, ChecksumAlgorithm: 'SHA256' })); },
-    async download(Key) { return getSignedUrl(s3, new GetObjectCommand(base(Key)), { expiresIn: 300 }); }
+    async download(Key) { return getSignedUrl(s3, new GetObjectCommand({ ...base(Key),
+      ResponseCacheControl: 'private, no-store', ResponseContentType: 'video/mp4',
+      ResponseContentDisposition: 'inline' }), { expiresIn: 120 }); }
   };
 }
 module.exports = { database, objectStorage };

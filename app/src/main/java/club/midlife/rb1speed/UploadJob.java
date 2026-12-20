@@ -2,6 +2,8 @@ package club.midlife.rb1speed;
 
 import android.app.job.*;
 import android.content.*;
+import android.graphics.Bitmap;
+import android.media.MediaMetadataRetriever;
 import android.net.*;
 import android.os.*;
 import android.util.Base64;
@@ -118,7 +120,9 @@ public final class UploadJob extends JobService {
                         status("Uploading clip " + id.substring(0, 8) + " · part " + (i + 1) + "/" + hashes.length());
                         upload(network, file, (long)i * DashcamPolicy.PART_BYTES, signed);
                     }
-                    JSONObject result = auth.api(network, path + "/complete", "POST", new JSONObject());
+                    JSONObject completion = new JSONObject();
+                    if (allowed(network)) completion.put("preview", preview(file));
+                    JSONObject result = auth.api(network, path + "/complete", "POST", completion);
                     if (!result.optBoolean("verified")) throw new IOException("Remote copy not verified");
                 }
                 // Re-read protection: an incident may be saved while this file uploads.
@@ -131,6 +135,41 @@ public final class UploadJob extends JobService {
                 store.verified(id); status("Last cloud copy verified: " + id.substring(0, 8));
             } finally { store.release(id); }
         }
+    }
+    // Decode one sync frame locally. An unavailable codec or oversized preview
+    // should never make a verified cloud copy depend on thumbnail generation.
+    private static String preview(File file) {
+        MediaMetadataRetriever retriever = null;
+        Bitmap frame = null;
+        try {
+            retriever = new MediaMetadataRetriever();
+            retriever.setDataSource(file.getAbsolutePath());
+            if (Build.VERSION.SDK_INT >= 27) {
+                frame = retriever.getScaledFrameAtTime(1000000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 256, 144);
+            } else {
+                frame = retriever.getFrameAtTime(1000000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                if (frame != null) {
+                    float scale = Math.min(256f / frame.getWidth(), 144f / frame.getHeight());
+                    Bitmap scaled = Bitmap.createScaledBitmap(frame, Math.max(1, Math.round(frame.getWidth() * scale)),
+                        Math.max(1, Math.round(frame.getHeight() * scale)), true);
+                    if (scaled != frame) frame.recycle();
+                    frame = scaled;
+                }
+            }
+            if (frame == null) return null;
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            for (int quality : new int[]{60, 35}) {
+                bytes.reset();
+                if (frame.compress(Bitmap.CompressFormat.JPEG, quality, bytes) && bytes.size() <= 8192)
+                    return Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP);
+            }
+        } catch (RuntimeException ignored) {
+            // Leave the preview absent, as on older phones.
+        } finally {
+            if (frame != null) frame.recycle();
+            if (retriever != null) try { retriever.release(); } catch (Exception ignored) {}
+        }
+        return null;
     }
     private JSONArray hashes(File file, Network network) throws Exception {
         JSONArray hashes = new JSONArray(); byte[] buffer = new byte[65536];
@@ -149,7 +188,10 @@ public final class UploadJob extends JobService {
     }
     private void upload(Network network, File file, long offset, JSONObject signed) throws Exception {
         URL url = new URL(signed.getString("url"));
-        if (!"https".equals(url.getProtocol()) || !url.getHost().endsWith(".amazonaws.com")) throw new IOException("Unexpected storage endpoint");
+        if (!"https".equals(url.getProtocol()) || url.getUserInfo() != null || url.getRef() != null ||
+            (url.getPort() != -1 && url.getPort() != 443) ||
+            !url.getHost().matches("[a-z0-9-]+[.]s3([.][a-z0-9-]+)?[.]amazonaws[.]com"))
+            throw new IOException("Unexpected storage endpoint");
         HttpURLConnection connection = (HttpURLConnection)network.openConnection(url); uploading = connection;
         connection.setConnectTimeout(15000); connection.setReadTimeout(20000); connection.setInstanceFollowRedirects(false);
         connection.setRequestMethod("PUT"); connection.setDoOutput(true);

@@ -86,3 +86,20 @@ This adds usage-based Lambda compute, DynamoDB operations, and retained logs. Th
 The original Session Manager `admin.cjs pair` command remains an operator fallback, not the required routine workflow.
 
 Sources: [Lambda Function URL IAM authentication](https://docs.aws.amazon.com/lambda/latest/dg/urls-auth.html), [SigV4 invocation and trusted IAM request context](https://docs.aws.amazon.com/lambda/latest/dg/urls-invocation.html).
+
+## Members dashcam library
+
+The Dashcam tab uses the issuing roster ID from member QR pairing. Match the first eight characters or full device ID in **Settings → Camera & clips**. Owner codes carry no club membership and cannot expose their footage in the club. Re-pairing creates a different device ID. Preserve the membership database and its ID sequence across restores.
+
+Roll out the guarded RB1 API release first. It adds a member-to-device row during enrollment and a time-ordered row when verifying a clip. Upgraded Android phones include a small optional JPEG in the completion request. Old clients still work. No reading or converting old videos is required.
+
+For historical QR enrollments, run the following on an authorized operator workstation. The first invocation reports counts only. Check the account, region, stack and counts before applying. Use a principal authorized to scan and query this table and conditionally put index rows. Keep Scan off the shared host role.
+
+```sh
+export AWS_REGION=us-east-1
+export RB1_TABLE="$(aws cloudformation describe-stacks --region "$AWS_REGION" --stack-name RB1DashcamStack --query 'Stacks[0].Outputs[?OutputKey==`TableName`].OutputValue | [0]' --output text)"
+node scripts/index-member-clips.cjs
+node scripts/index-member-clips.cjs --apply
+```
+
+The script reads projected device metadata, pages each eligible device’s clips and conditionally creates missing rows. It skips revoked devices and unverified or expired recordings. Repeating the run preserves existing previews. It emits counts only. Deploy the matching members service after indexing, then distribute the updated APK. Test with separate accounts, a prior clip, a new preview and a revoked device. Keep normal shared-host deployment checks in effect.

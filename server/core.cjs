@@ -1,4 +1,5 @@
 'use strict';
+const { uuid, matches, downloadable, linkKey, videoKey, videoRow, decodePreview } = require('./library.cjs');
 const crypto = require('node:crypto');
 const PART_SIZE = 32 * 1024 * 1024;
 const hash = s => crypto.createHash('sha256').update(s).digest('hex');
@@ -7,7 +8,7 @@ const key = (pk, sk = 'META') => ({ pk, sk });
 function fail(status, message) { throw Object.assign(new Error(message), { status }); }
 function check(ok, message, status = 400) { if (!ok) fail(status, message); }
 function token(s) { return typeof s === 'string' && /^[A-Za-z0-9_-]{43}$/.test(s); }
-function id(s) { return typeof s === 'string' && /^[a-f0-9-]{36}$/.test(s); }
+function id(s) { return typeof s === 'string' && uuid.test(s); }
 function composite(parts) {
   return crypto.createHash('sha256').update(Buffer.concat(parts.map(p => Buffer.from(p, 'base64'))))
     .digest('base64') + '-' + parts.length;
@@ -31,31 +32,41 @@ function createApi({ db, storage, now = () => Math.floor(Date.now() / 1000) }) {
   async function clip(device, clipId) {
     check(id(clipId), 'Invalid clip ID');
     const c = await db.get(key('DEVICE#' + device.id, 'CLIP#' + clipId));
-    check(c, 'Clip not found', 404); return c;
+    check(matches(c, device.id, clipId), 'Clip not found', 404); return c;
   }
-  async function saveClip(c, updates) {
+  async function saveClip(c, updates, owner, preview) {
+    // Keep visibility, retention and thumbnail atomic with verification/protection.
+    if (owner && (c.verified || updates.verified)) {
+      const next = { ...c, ...updates };
+      const index = videoKey(c), before = await db.get(index);
+      await db.transaction([
+        { key: key('DEVICE#' + c.device, 'CLIP#' + c.id), before: c, after: next },
+        { key: index, before, after: videoRow(next, before?.preview ?? decodePreview(preview)) }
+      ]);
+      return { ...next, version: c.version + 1 };
+    }
     return db.cas(key('DEVICE#' + c.device, 'CLIP#' + c.id), c, { ...c, ...updates });
   }
-  async function verify(c) {
+  async function verify(c, device, preview) {
     const head = await storage.head(c.objectKey);
     check(head && head.size === c.size && head.checksum === c.composite, 'Stored object verification failed', 409);
-    if (!c.verified) c = await saveClip(c, { verified: true, uploadedAt: now(), expiresAt: c.protected ? undefined : now() + 31 * 86400 });
+    if (!c.verified) c = await saveClip(c, { verified: true, uploadedAt: now(), expiresAt: c.protected ? undefined : now() + 31 * 86400 }, device.memberId, preview);
     return c;
   }
-  async function protect(c) {
-    if (!c.verified) return saveClip(c, { protected: true, expiresAt: undefined });
+  async function protect(c, device) {
+    if (!c.verified) return saveClip(c, { protected: true, expiresAt: undefined }, device.memberId);
     if (c.objectKey.startsWith('saved/')) return c;
     const next = c.objectKey.replace(/^routine\//, 'saved/');
     if (!await storage.head(c.objectKey)) {
       return saveClip(c, { protected: true, verified: false, objectKey: next, uploadId: undefined,
-        composite: composite(c.partHashes), expiresAt: undefined });
+        composite: composite(c.partHashes), expiresAt: undefined }, device.memberId);
     }
     await storage.copy(c.objectKey, next);
     const head = await storage.head(next);
     check(head && head.size === c.size, 'Protected copy failed verification', 409);
     // CopyObject may change the multipart checksum representation. Source was already verified;
     // persist the destination's returned checksum rather than pretending it remains composite.
-    return saveClip(c, { protected: true, objectKey: next, composite: head.checksum, expiresAt: undefined });
+    return saveClip(c, { protected: true, objectKey: next, composite: head.checksum, expiresAt: undefined }, device.memberId);
   }
   return async function api(method, path, body = {}, bearer) {
     if (method === 'GET' && path === '/health') return { ok: true, service: 'rb1-dashcam' };
@@ -69,7 +80,8 @@ function createApi({ db, storage, now = () => Math.floor(Date.now() / 1000) }) {
       if (enrollment.memberId) device.memberId = enrollment.memberId;
       await db.transaction([
         { key: enrollmentKey, before: enrollment, after: { ...enrollment, used: true } },
-        { key: key('DEVICE#' + deviceId), before: null, after: device }
+        { key: key('DEVICE#' + deviceId), before: null, after: device },
+        ...(device.memberId ? [{ key: linkKey(device.memberId, deviceId), before: null, after: { pairedAt: now() } }] : [])
       ]);
       return { ...await access(device), refreshToken };
     }
@@ -122,10 +134,10 @@ function createApi({ db, storage, now = () => Math.floor(Date.now() / 1000) }) {
     let c = await clip(device, match[1]);
     const operation = match[2];
     if (method === 'POST' && operation === 'protect') {
-      c = await protect(c); return { protected: true, verified: !!c.verified };
+      c = await protect(c, device); return { protected: true, verified: !!c.verified };
     }
     if (method === 'POST' && operation === 'download') {
-      check(c.verified, 'Not uploaded', 409);
+      check(downloadable(c, device.id, match[1], now()), 'Not uploaded', 409);
       return { url: await storage.download(c.objectKey) };
     }
     if (operation === 'upload' && (method === 'POST' || method === 'GET')) {
@@ -141,7 +153,7 @@ function createApi({ db, storage, now = () => Math.floor(Date.now() / 1000) }) {
         if (e.name !== 'NoSuchUpload') throw e;
         // Complete may have succeeded even when its HTTP response was lost.
         const head = await storage.head(c.objectKey);
-        if (head) { c = await verify(c); return { verified: true, parts: [] }; }
+        if (head) { c = await verify(c, device, body.preview); return { verified: true, parts: [] }; }
         c = await saveClip(c, { uploadId: undefined });
         fail(409, 'Upload expired; start again');
       }
@@ -158,13 +170,13 @@ function createApi({ db, storage, now = () => Math.floor(Date.now() / 1000) }) {
     if (method === 'POST' && operation === 'complete') {
       let parts;
       try { parts = await storage.parts(c.objectKey, c.uploadId); }
-      catch (e) { if (e.name === 'NoSuchUpload') { await verify(c); return { verified: true }; } throw e; }
+      catch (e) { if (e.name === 'NoSuchUpload') { await verify(c, device, body.preview); return { verified: true }; } throw e; }
       check(parts.length === c.partHashes.length && parts.every((p, i) => p.number === i + 1 &&
         p.checksum === c.partHashes[i] && p.size === Math.min(PART_SIZE, c.size - i * PART_SIZE)),
       'Incomplete or mismatched upload', 409);
       await storage.complete(c.objectKey, c.uploadId, parts);
-      c = await verify(c);
-      if (c.protected) await protect(c);
+      c = await verify(c, device, body.preview);
+      if (c.protected) await protect(c, device);
       return { verified: true };
     }
     fail(404, 'Not found');

@@ -16,6 +16,14 @@ class MemoryDb {
     }
     for (const c of changes) this.data.set(this.k(c.key), structuredClone({ ...c.after, ...c.key, version: (c.before?.version || 0) + 1 }));
   }
+  async page(pk, prefix, cursor, ascending, limit) {
+    const rows = [...this.data.values()].filter(row => row.pk === pk && row.sk.startsWith(prefix) &&
+      (!cursor || (ascending ? row.sk > cursor : row.sk < cursor)))
+      .sort((a, b) => a.sk < b.sk ? -1 : 1);
+    if (!ascending) rows.reverse();
+    const items = rows.slice(0, Math.min(5, limit));
+    return { items, cursor: rows.length > items.length ? items.at(-1).sk : undefined };
+  }
   async clips(device) { return [...this.data.values()].filter(c => c.pk === 'DEVICE#' + device && c.sk.startsWith('CLIP#')); }
 }
 class Storage {
@@ -164,6 +172,103 @@ test('real SDK presigning binds part checksums and byte length without contactin
   const signed = url.searchParams.get('X-Amz-SignedHeaders');
   assert.match(signed, /content-length/); assert.match(signed, /x-amz-checksum-sha256/);
   assert.equal(url.searchParams.get('partNumber'), '1');
-  assert.equal(url.searchParams.get('X-Amz-Expires'), '900');
+  assert.equal(url.searchParams.get('X-Amz-Expires'), '300');
+  assert.equal(url.searchParams.get('uploadId'), 'test-upload');
+  assert.equal(url.pathname, '/routine/device/clip.mp4');
+  assert.equal(url.protocol, 'https:');
+  const read = new URL(await storage.download('saved/device/clip.mp4'));
+  assert.equal(read.protocol, 'https:');
+  assert.match(read.hostname, /^unit-test-bucket[.]s3([.]us-east-1)?[.]amazonaws[.]com$/);
+  assert.equal(read.pathname, '/saved/device/clip.mp4');
+  assert.equal(read.searchParams.get('X-Amz-Algorithm'), 'AWS4-HMAC-SHA256');
+  assert.equal(read.searchParams.get('X-Amz-Expires'), '120');
+  assert.equal(read.searchParams.get('response-cache-control'), 'private, no-store');
+  assert.equal(read.searchParams.get('response-content-type'), 'video/mp4');
+  assert.equal(read.searchParams.get('response-content-disposition'), 'inline');
 });
 module.exports = { MemoryDb, Storage };
+
+const { memberLibrary, videoKey, videoRow, linkKey, decodePreview } = require('../library.cjs');
+async function pairedFixture() {
+  const f = await fixture();
+  const { issueMemberCode } = require('../admin.cjs');
+  const { code } = await issueMemberCode(f.db, '17', 1000000);
+  const d = await f.api('POST', '/v1/enroll', { code, memberId: '99' });
+  const request = (m, p, body) => f.api(m, p, body, d.accessToken);
+  const library = (...args) => memberLibrary(f.db, f.storage, '17', args, 1000000);
+  return { ...f, request, library, device: d, unowned: f.device.deviceId, id: d.deviceId };
+}
+test('member library checks ownership, verification, revocation, expiry and exact keys before signing', async () => {
+  const f = await pairedFixture(), c = await register(f);
+  let signed = 0;
+  f.storage.download = async k => { signed++; return k; };
+  const play = () => f.library(f.id, 'play', c.id);
+  const deny = { status: 404 };
+  assert.deepEqual((await f.library()).cameras, [{ id: f.id, pairedAt: 1000000 }]);
+  assert.deepEqual((await f.library(f.id)).videos, []);
+  await assert.rejects(play(), deny);
+  await assert.rejects(f.library(f.unowned), deny); // owner-only device
+  await assert.rejects(f.library(f.id, 'older', 'DEVICE#other'), deny);
+  f.storage.sessions.get(c.c.uploadId).parts = [{ number: 1, size: 1024, checksum: c.body.partHashes[0], etag: 'a' }];
+  const preview = '/9j/2Q==';
+  await f.request('POST', c.path + '/complete', { preview });
+  assert.deepEqual((await f.library(f.id)).videos, [{ id: c.id, startedAt: c.body.startedAt, preview }]);
+  await f.db.create(linkKey('99', f.id), {}); // stale or incorrect membership index
+  const other = (...args) => memberLibrary(f.db, f.storage, '99', args, 1000000);
+  assert.deepEqual((await other()).cameras, []);
+  await assert.rejects(other(f.id), deny);
+  await assert.rejects(other(f.id, 'play', c.id), deny);
+  await assert.rejects(memberLibrary(f.db, f.storage, '17', [f.id, 'play', c.id], 1000000 + 30 * 86400), deny);
+  assert.equal(signed, 0);
+  assert.equal((await play()).url, c.c.objectKey);
+  await f.request('POST', c.path + '/protect');
+  const index = await f.db.get(videoKey(c.c));
+  assert.equal(index.expiresAt, undefined);
+  assert.equal(Buffer.from(index.preview).toString('base64'), preview);
+  assert.equal((await play()).url, 'saved/' + f.id + '/' + c.id + '.mp4');
+  const k = key('DEVICE#' + f.id, 'CLIP#' + c.id), stored = await f.db.get(k);
+  await f.db.cas(k, stored, { ...stored, objectKey: 'saved/' + f.unowned + '/' + c.id + '.mp4' });
+  await assert.rejects(play(), deny);
+  await assert.rejects(f.request('POST', c.path + '/download'), deny);
+  const dk = key('DEVICE#' + f.id);
+  await f.db.cas(dk, await f.db.get(dk), { id: f.id, memberId: '17', revoked: true });
+  assert.deepEqual((await f.library()).cameras, []);
+  await assert.rejects(f.library(f.id), deny);
+  await assert.rejects(play(), deny);
+  assert.equal(signed, 2);
+});
+test('capture ordering and both directions of paging skip expired rows and handle equal dates', async () => {
+  const f = await pairedFixture();
+  for (let n = 0; n < 26; n++) {
+    const c = { device: f.id, id: crypto.randomUUID(), startedAt: 900000000 + Math.floor(n / 2),
+      objectKey: 'saved/example', verified: n !== 5, expiresAt: n === 19 || n === 25 ? 999999 : undefined };
+    await f.db.create(videoKey(c), videoRow(c));
+  }
+  const first = await f.library(f.id);
+  const second = await f.library(f.id, 'older', first.older);
+  const third = await f.library(f.id, 'older', second.older);
+  assert.deepEqual([first.videos.length, second.videos.length, third.videos.length], [10, 10, 3]);
+  assert.equal(first.newer, null); assert.equal(third.older, null);
+  assert.deepEqual(await f.library(f.id, 'newer', third.newer), second);
+  assert.deepEqual(await f.library(f.id, 'newer', second.newer), first);
+  const all = [...first.videos, ...second.videos, ...third.videos];
+  assert.equal(new Set(all.map(v => v.id)).size, 23);
+  assert.deepEqual(all, all.slice().sort((a, b) => b.startedAt - a.startedAt || b.id.localeCompare(a.id)));
+  assert.equal(decodePreview('bad-data'), undefined);
+  assert.equal(decodePreview('/9j/' + 'a'.repeat(12000)), undefined);
+});
+test('legacy metadata indexing excludes unpaired and incomplete clips and never overwrites a preview', async () => {
+  const { indexMemberClips } = require('../../scripts/index-member-clips.cjs');
+  const f = await fixture();
+  const device = crypto.randomUUID(), id = crypto.randomUUID();
+  const d = { pk: 'DEVICE#' + device, id: device, memberId: '17', revoked: false };
+  await f.db.create(key(d.pk), d);
+  const scan = async cursor => cursor ? { Items: [d, { ...d, memberId: undefined }] } : { Items: [], LastEvaluatedKey: {} };
+  await f.db.create(key(d.pk, 'CLIP#' + id), { id, device, startedAt: 900000000, verified: true, objectKey: 'saved/' + device + '/' + id + '.mp4' });
+  await f.db.create(key(d.pk, 'CLIP#other'), { verified: false });
+  assert.deepEqual(await indexMemberClips(f.db, scan, false), { devices: 1, videos: 1, created: 0 });
+  assert.equal((await indexMemberClips(f.db, scan, true)).created, 2);
+  assert.equal((await memberLibrary(f.db, f.storage, '17', [device])).videos[0].preview, undefined);
+  const db = { page: f.db.page.bind(f.db), create: async () => { throw Object.assign(new Error(), { name: 'ConditionalCheckFailedException' }); } };
+  assert.equal((await indexMemberClips(db, scan, true)).created, 0);
+});

@@ -1,5 +1,6 @@
 'use strict';
 const { database, objectStorage } = require('./aws.cjs');
+const { memberLibrary, downloadable } = require('./library.cjs');
 const { key, hash, random } = require('./core.cjs');
 async function issueMemberCode(db, memberId, now = Math.floor(Date.now() / 1000)) {
   const code = random();
@@ -22,12 +23,15 @@ async function main(args) {
     console.log(JSON.stringify({ code, expiresAt }));
   } else if (args[0] === 'pair-member' && args.length === 2 && /^[1-9][0-9]{0,15}$/.test(args[1])) {
     console.log(JSON.stringify(await issueMemberCode(db, args[1])));
+  } else if (args[0] === 'member-library' && args.length >= 2) {
+    const storage = process.env.RB1_BUCKET && objectStorage(process.env.RB1_BUCKET, process.env.AWS_REGION || 'us-east-1');
+    console.log(JSON.stringify(await memberLibrary(db, storage, args[1], args.slice(2))));
   } else if (args[0] === 'list' && /^[a-f0-9-]{36}$/.test(args[1] || '') && args.length === 2) {
     const clips = await db.clips(args[1]);
     console.log(JSON.stringify(clips.map(c => ({ id: c.id, startedAt: c.startedAt, size: c.size, protected: !!c.protected, verified: !!c.verified })), null, 2));
   } else if (args[0] === 'download' && args.slice(1).length === 2 && args.slice(1).every(s => /^[a-f0-9-]{36}$/.test(s))) {
     const c = await db.get(key('DEVICE#' + args[1], 'CLIP#' + args[2]));
-    if (!c?.verified || !process.env.RB1_BUCKET) throw new Error('Verified clip and RB1_BUCKET required');
+    if (!downloadable(c, args[1], args[2], Math.floor(Date.now() / 1000)) || !process.env.RB1_BUCKET) throw new Error('Verified clip and RB1_BUCKET required');
     console.log(await objectStorage(process.env.RB1_BUCKET, process.env.AWS_REGION || 'us-east-1').download(c.objectKey));
   } else if (args[0] === 'revoke' && /^[a-f0-9-]{36}$/.test(args[1] || '')) {
     const k = key('DEVICE#' + args[1]), d = await db.get(k);

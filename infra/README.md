@@ -96,7 +96,7 @@ node /opt/rb1/current/admin.cjs download DEVICE_ID CLIP_ID
 node /opt/rb1/current/admin.cjs revoke DEVICE_ID
 ```
 
-These commands require the RB1 environment variables, so prefix them with the `sudo sh -c 'set -a; ...'` pattern when necessary. `download` prints a five-minute bearer URL for that verified clip. Treat it as private. `revoke` blocks renewal and all new API access immediately; already-issued S3 URLs can remain usable until expiry. Delete protected cloud copies explicitly through an authorized S3 owner operation if they are no longer wanted. Local deletion or allowing local overwrite intentionally does not delete protected cloud footage.
+These commands require the RB1 environment variables, so prefix them with the `sudo sh -c 'set -a; ...'` pattern when necessary. `download` prints a two-minute bearer URL for that verified clip. Treat it as private. `revoke` blocks renewal and all new API access immediately; already-issued S3 URLs can remain usable until expiry. Delete protected cloud copies explicitly through an authorized S3 owner operation if they are no longer wanted. Local deletion or allowing local overwrite intentionally does not delete protected cloud footage.
 
 ## Validation still required before relying on this
 
