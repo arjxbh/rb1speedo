@@ -7,4 +7,5 @@
     <instrumentation android:name="club.midlife.rb1speed.GalleryInstrumentation" android:targetPackage="org.codeaurora.snapcam" />
     <instrumentation android:name="club.midlife.rb1speed.CameraDiagnosticsInstrumentation" android:targetPackage="org.codeaurora.snapcam" />
     <instrumentation android:name="club.midlife.rb1speed.CameraChoiceInstrumentation" android:targetPackage="org.codeaurora.snapcam" />
+    <instrumentation android:name="club.midlife.rb1speed.UploadInstrumentation" android:targetPackage="org.codeaurora.snapcam" />
 </manifest>

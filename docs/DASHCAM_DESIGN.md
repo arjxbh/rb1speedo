@@ -79,7 +79,11 @@ Upload is independent of recording and screen-on. Requiring charging would preve
 
 Use persisted, bounded JobScheduler jobs to suit the current framework-only Java/native-build project. Schedule for unmetered connectivity; additionally require validated Wi-Fi transport and bind upload connections and DNS to that specific network. Unmetered alone does not mean Wi-Fi. Cancel connections when that network disappears. VPN and cellular transports are rejected even if marked unmetered. A trusted-home-network restriction is a future option; SSID access is not assumed permission-free.
 
-Run one upload at a time. Use approximately 32 MiB multipart chunks, checkpoint each completed part, yield within the OS job execution budget, and reschedule remaining work. Fetch presigned part URLs just before use rather than storing a URL when recording finishes. Retry transient errors with exponential backoff and jitter; expired URLs obtain replacements for the same upload session.
+Run one upload at a time. The 15-minute periodic job (83) is a fallback. One-shot jobs (82 and 84) alternate when a batch has more to do. Reposting the same job ID can stop a running transfer, so the scheduler coalesces requests and leaves active and queued IDs alone. Clip assembly requests an upload only when it produces a ready clip.
+
+The seven-minute batch limit applies between parts. An in-flight 32 MiB part can finish past that limit, and the final part can proceed to verification. Network eligibility, power, temperature and Android cancellation are still checked while streaming. A normal yield requests a follow-up job without failure backoff. Android controls actual timing.
+
+On a transient storage failure, allow two quick retries per clip per batch with exponential backoff and jitter. Re-read the server’s multipart state before retrying. Skip only parts with a matching number, size and checksum. Request a fresh signed URL for each missing part just before the PUT. Further failures go back to Android for a later retry.
 
 Persist a wall-clock upload-session deadline so process restart does not reset the battery budget. Below the threshold, at the budget deadline, on severe heat, or on Wi-Fi loss, pause safely and keep the queue. Charging can remove the battery-session budget; recording still takes resource priority.
 

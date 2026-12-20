@@ -16,9 +16,10 @@ final class ClipAssembler {
         work.execute(new Runnable() { public void run() {
             ClipStore store = ClipStore.get(context);
             if (recover) store.recover();
+            boolean assembled = false;
             for (JSONObject c : store.clips()) if ("FINALIZING".equals(c.optString("state"))) {
                 String id = c.optString("id"); if (!store.lease(id)) continue;
-                try { assemble(store, id); }
+                try { assembled |= assemble(store, id); }
                 catch (Exception e) { DashcamService.report(context, "Clip assembly paused: " + e.getClass().getSimpleName()); }
                 finally { store.release(id); }
             }
@@ -39,10 +40,11 @@ final class ClipAssembler {
                 }
                 if (complete) context.getSharedPreferences("dashcam", 0).edit().putString("galleryStatus", "Completed clips: Movies/RB1 Speed · Google Photos → Collections → On this device").apply();
             }
-            UploadJob.schedule(context, false);
+            // UploadJob also asks us to recover. An idle scan must not schedule itself.
+            if (assembled) UploadJob.schedule(context, false);
         }});
     }
-    private static void assemble(ClipStore store, String id) throws Exception {
+    private static boolean assemble(ClipStore store, String id) throws Exception {
         File stage = new File(store.directory, id + ".assembling"), target = new File(store.directory, id + ".mp4");
         MediaMuxer mux = null; long offset = 0; int videoTrack = -1, audioTrack = -1;
         ByteBuffer buffer = ByteBuffer.allocate(4 * 1024 * 1024);
@@ -89,13 +91,13 @@ final class ClipAssembler {
                     offset += Math.max(f.optLong("duration"), last - first + 33333);
                 } finally { input.release(); }
             }
-            if (mux == null) { store.state(id, "EMPTY"); return; }
+            if (mux == null) { store.state(id, "EMPTY"); return false; }
             mux.stop(); mux.release(); mux = null;
             MediaExtractor verify = new MediaExtractor();
             try { verify.setDataSource(stage.getAbsolutePath()); if (verify.getTrackCount() != (audioTrack >= 0 ? 2 : 1)) throw new IllegalStateException("Invalid assembled clip"); }
             finally { verify.release(); }
             if (!stage.renameTo(target)) throw new IllegalStateException("Cannot commit assembled clip");
-            store.ready(id, target); store.deleteFragments(id);
+            store.ready(id, target); store.deleteFragments(id); return true;
         } finally { if (mux != null) { try { mux.release(); } catch (RuntimeException ignored) {} } }
     }
     private static int findTrack(MediaExtractor input, String prefix) {

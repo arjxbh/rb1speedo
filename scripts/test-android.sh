@@ -7,7 +7,8 @@ case "${1:-GalleryInstrumentation}" in
     CameraDiagnosticsInstrumentation) RUNNER=CameraDiagnosticsInstrumentation; SUCCESS='Camera diagnostics integration: all checks passed' ;;
     DashboardInstrumentation) RUNNER=DashboardInstrumentation; SUCCESS='Dashboard integration: all checks passed' ;;
     FullAppInstrumentation) RUNNER=FullAppInstrumentation; SUCCESS='Full app integration: all checks passed' ;;
-    *) echo 'Choose GalleryInstrumentation, CameraChoiceInstrumentation, CameraDiagnosticsInstrumentation FullAppInstrumentation or DashboardInstrumentation' >&2; exit 2 ;;
+    UploadInstrumentation) RUNNER=UploadInstrumentation; SUCCESS='Upload integration: all checks passed' ;;
+    *) echo 'Choose UploadInstrumentation, GalleryInstrumentation, CameraChoiceInstrumentation, CameraDiagnosticsInstrumentation FullAppInstrumentation or DashboardInstrumentation' >&2; exit 2 ;;
 esac
 ./build.sh
 export JAVA_HOME="$PWD/.tools/jdk"

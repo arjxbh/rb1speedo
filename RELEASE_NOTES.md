@@ -1,5 +1,5 @@
-Open [Members → Dashcam](https://midlifemotor.club/members/dashcam/) to browse recordings from your paired phones. Match the camera ID in Settings → Camera & clips. If you already paired through a club QR code, keep your existing pairing.
+RB1 Speed now finishes the video part in progress before taking a scheduled break. Opening the app or tapping **Upload now on Wi-Fi** won’t interrupt a running upload.
 
-New uploads include a small preview made on your phone. You can still play older recordings from their date and time. Browsing the list leaves full videos in storage until you press Play.
+After a transfer drops, the phone checks which parts reached storage before retrying. Wi-Fi, battery and temperature limits still apply.
 
-This update also restricts storage upload destinations and shortens the time that playback and upload links remain valid.
+Install this update over the existing app to keep your pairing and local clips. To catch up while parked, connect to power and reliable unmetered Wi-Fi, then tap **Settings → Camera & clips → Upload now on Wi-Fi**. Check **Oldest pending** and **Overwritten before upload** to see how the queue is doing.
