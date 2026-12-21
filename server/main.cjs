@@ -1,28 +1,52 @@
 'use strict';
 const http = require('node:http');
-const { createApi } = require('./core.cjs');
+const { createApi, hash } = require('./core.cjs');
+const { ROOT: ROAD } = require('./road-party.cjs');
 const { database, objectStorage } = require('./aws.cjs');
 function server(api) {
-  let count = 0, window = Date.now();
+  // Keep five-second map polling out of the dashcam budget. The server listens on
+  // loopback behind Caddy. Only use the final address added by that proxy.
+  const requests = new Map();
+  let window = Date.now();
+  function limit(key, max) {
+    const count = (requests.get(key) || 0) + 1;
+    if (count > max) throw Object.assign(new Error('Rate limit exceeded'), { status: 429 });
+    requests.set(key, count);
+  }
   return http.createServer(async (req, res) => {
     res.setHeader('Content-Type', 'application/json');
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     try {
-      if (Date.now() - window > 60000) { count = 0; window = Date.now(); }
-      if (++count > 300) throw Object.assign(new Error('Rate limit exceeded'), { status: 429 });
+      const path = req.url.split('?')[0], road = path.startsWith(ROAD);
+      if (Date.now() - window >= 60000) { requests.clear(); window = Date.now(); }
+      const bearer = req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]+)$/)?.[1];
+      if (!road) limit('dashcam', 300);
+      else {
+        limit('road', 2400);
+        const peer = req.socket.remoteAddress;
+        const source = peer === '127.0.0.1' ? req.headers['x-forwarded-for']?.split(',').at(-1).trim() || peer : peer;
+        if (path === ROAD + 'create') {
+          limit('create:' + source, 6);
+          limit('create', 60);
+        } else if (path === ROAD + 'preview' || path === ROAD + 'join') {
+          limit('join:' + source, 120);
+        } else {
+          limit('map:' + source, 900);
+          if (bearer) limit('member:' + hash(bearer), 45);
+        }
+      }
       let bytes = 0, chunks = [];
       for await (const chunk of req) {
         bytes += chunk.length;
-        if (bytes > 32768) throw Object.assign(new Error('Request too large'), { status: 413 });
+        if (bytes > (road ? 2048 : 32768)) throw Object.assign(new Error('Request too large'), { status: 413 });
         chunks.push(chunk);
       }
       let body = {};
       try { if (bytes) body = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
       catch { throw Object.assign(new Error('Invalid JSON'), { status: 400 }); }
       if (!body || Array.isArray(body) || typeof body !== 'object') throw Object.assign(new Error('Invalid body'), { status: 400 });
-      const bearer = req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]+)$/)?.[1];
-      const result = await api(req.method, req.url.split('?')[0], body, bearer);
+      const result = await api(req.method, path, body, bearer);
       res.end(JSON.stringify(result));
     } catch (e) {
       const conflict = ['ConditionalCheckFailedException', 'TransactionCanceledException'].includes(e.name);

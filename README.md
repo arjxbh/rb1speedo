@@ -79,6 +79,10 @@ Power, camera and thermal failures are visible in Camera status. Recording stops
 
 See [the design and authentication mechanism](docs/DASHCAM_DESIGN.md) and [the guarded EC2 deployment runbook](infra/README.md). The initial owner-run AWS deployment has completed and passed template, shared-host, SSM and all four existing-site checks. The API is live at `https://dashcam.midlifemotor.club`. Physical camera/thermal testing and end-to-end phone/S3 upload testing remain pending.
 
+## Road Party
+
+This service also hosts [Road Party](https://github.com/arjxbh/mmc-road-party) under `/v1/road-party/`. A signed-in Midlife Motor Club member can lead and invite drivers by QR. Each driver controls location sharing independently. See the [API contract and privacy boundaries](docs/ROAD_PARTY.md). The RB1 Speed APK and its dashcam credentials are independent of Road Party.
+
 ## Behavior and privacy
 
 - Uses Android's GPS-reported speed, converted from meters per second to mph.

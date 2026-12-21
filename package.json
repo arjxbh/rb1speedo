@@ -6,7 +6,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "test": "node server/test/api.test.cjs && node infra/test/safety.test.cjs && node owner-api/test/owner.test.cjs",
+    "test": "node server/test/api.test.cjs && node server/test/road-party.test.cjs && node infra/test/safety.test.cjs && node owner-api/test/owner.test.cjs",
     "synth": "cdk synth --app 'node infra/app.cjs'",
     "diff": "cdk diff --app 'node infra/app.cjs'",
     "deploy": "node infra/scripts/deploy.cjs",

@@ -1,6 +1,7 @@
 'use strict';
 const { uuid, matches, downloadable, linkKey, videoKey, videoRow, decodePreview } = require('./library.cjs');
 const crypto = require('node:crypto');
+const { createRoadParty, ROOT: ROAD } = require('./road-party.cjs');
 const PART_SIZE = 32 * 1024 * 1024;
 const hash = s => crypto.createHash('sha256').update(s).digest('hex');
 const random = () => crypto.randomBytes(32).toString('base64url');
@@ -15,7 +16,8 @@ function composite(parts) {
 }
 
 // All authorization and state transitions are shared by production and fake-store tests.
-function createApi({ db, storage, now = () => Math.floor(Date.now() / 1000) }) {
+function createApi({ db, storage, memberApproval, now = () => Math.floor(Date.now() / 1000) }) {
+  const party = createRoadParty({ db, now, random, hash, memberApproval });
   async function auth(bearer) {
     check(token(bearer), 'Authentication required', 401);
     const session = await db.get(key('ACCESS#' + hash(bearer)));
@@ -69,6 +71,7 @@ function createApi({ db, storage, now = () => Math.floor(Date.now() / 1000) }) {
     return saveClip(c, { protected: true, objectKey: next, composite: head.checksum, expiresAt: undefined }, device.memberId);
   }
   return async function api(method, path, body = {}, bearer) {
+    if (path.startsWith(ROAD)) return party(method, path, body, bearer);
     if (method === 'GET' && path === '/health') return { ok: true, service: 'rb1-dashcam' };
     if (method === 'POST' && path === '/v1/enroll') {
       check(token(body.code), 'Invalid enrollment code');
