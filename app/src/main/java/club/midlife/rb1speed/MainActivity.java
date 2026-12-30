@@ -41,7 +41,7 @@ public class MainActivity extends Activity implements LocationListener {
     private final SpeedReading reading = new SpeedReading();
     private final DriveSession driveSession = new DriveSession();
     private final DrivePeak drivePeak = new DrivePeak();
-    private double demoMaximum = -1;
+    private DrivePeak demoStats = new DrivePeak();
     private int savedPeakRevision = -1, bootCount = -1;
     private final SpeedWarning speedWarning = new SpeedWarning();
     private DriveAudio audio;
@@ -188,7 +188,7 @@ public class MainActivity extends Activity implements LocationListener {
                 if (now - brightnessChecked >= 1000) { brightnessChecked = now; updateBrightness(); }
                 boolean live = !demo && reading.fresh(now);
                 driveSession.update(reading.mph(), live, now);
-                drivePeak.observe(reading.mph(), live, now); savePeak();
+                drivePeak.observe(reading.mph(), live, now, reading.fixMs()); savePeak();
                 if (speedWarning.update(speedAt(now), demo || live, now)) {
                     dial.pulseWarning(now);
                     audio.playChime();
@@ -215,7 +215,8 @@ public class MainActivity extends Activity implements LocationListener {
         bootCount = Settings.Global.getInt(getContentResolver(), Settings.Global.BOOT_COUNT, -1);
         android.content.SharedPreferences peakPreferences = getSharedPreferences("drivePeak", 0);
         if (bootCount >= 0 && peakPreferences.getInt("boot", -2) == bootCount)
-            drivePeak.restore(Double.longBitsToDouble(peakPreferences.getLong("maximum", Double.doubleToLongBits(-1))), peakPreferences.getBoolean("active", false));
+            drivePeak.restore(Double.longBitsToDouble(peakPreferences.getLong("maximum", Double.doubleToLongBits(-1))), peakPreferences.getBoolean("active", false),
+                Double.longBitsToDouble(peakPreferences.getLong("miles", 0)), peakPreferences.getLong("measuredMs", 0));
         sensors = (SensorManager)getSystemService(SENSOR_SERVICE);
         IntentFilter powerFilter = new IntentFilter(Intent.ACTION_BATTERY_CHANGED);
         powerFilter.addAction(Intent.ACTION_SCREEN_OFF);
@@ -224,8 +225,8 @@ public class MainActivity extends Activity implements LocationListener {
         buildDashboard();
     }
     @Override public void onResume() {
-        super.onResume(); active = true; demo = false; reading.clear();
-        driveSession.reset(); speedWarning.reset(); demoMaximum = -1;
+        super.onResume(); active = true; demo = false; clearReading();
+        driveSession.reset(); speedWarning.reset();
         Intent battery = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         powered = battery != null && battery.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0;
         drivePeak.power(powered); savePeak();
@@ -251,8 +252,7 @@ public class MainActivity extends Activity implements LocationListener {
         WindowManager.LayoutParams attributes = getWindow().getAttributes();
         attributes.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
         getWindow().setAttributes(attributes);
-        drivePeak.observe(0, false, SystemClock.elapsedRealtime()); savePeak();
-        speedWarning.reset(); dial.clearWarningPulse(); stopGps(); reading.clear(); super.onPause();
+        speedWarning.reset(); dial.clearWarningPulse(); stopGps(); clearReading(); savePeak(); super.onPause();
     }
     @Override public void onDestroy() { unregisterReceiver(powerReceiver); audio.close(); super.onDestroy(); }
     @Override public void onSaveInstanceState(Bundle state) {
@@ -263,6 +263,7 @@ public class MainActivity extends Activity implements LocationListener {
         savedPeakRevision = drivePeak.revision();
         getSharedPreferences("drivePeak", 0).edit().putInt("boot", bootCount)
             .putLong("maximum", Double.doubleToLongBits(drivePeak.maximumMph()))
+            .putLong("miles", Double.doubleToLongBits(drivePeak.distanceMiles())).putLong("measuredMs", drivePeak.measuredMs())
             .putBoolean("active", drivePeak.active()).apply();
     }
     private boolean permitted() { return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED; }
@@ -277,14 +278,14 @@ public class MainActivity extends Activity implements LocationListener {
         catch (SecurityException e) { status = "Enable precise location"; }
     }
     private void action() {
-        if (demo) { demo = false; reading.clear(); startGps(); return; }
+        if (demo) { demo = false; clearReading(); startGps(); return; }
         if (!permitted()) {
             if (asked && !shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)) {
                 startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
             } else { asked = true; requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, 7); }
         } else if (!manager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
             startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS));
-        } else { reading.clear(); startGps(); }
+        } else { clearReading(); startGps(); }
     }
     private void gpsAction() {
         if (!demo && reading.fresh(SystemClock.elapsedRealtime())) {
@@ -347,6 +348,10 @@ public class MainActivity extends Activity implements LocationListener {
             Toast.makeText(this, "Open github.com/arjxbh/rb1speedo/releases in a browser for updates", Toast.LENGTH_LONG).show();
         }
     }
+    private void clearReading() {
+        reading.clear();
+        drivePeak.observe(0, false, SystemClock.elapsedRealtime());
+    }
     private double speedAt(long now) {
         return demo ? 58 + 22 * Math.sin((now - demoStart) / 5000.0) : reading.mph();
     }
@@ -365,10 +370,10 @@ public class MainActivity extends Activity implements LocationListener {
         long now = SystemClock.elapsedRealtime();
         boolean accepted = location.hasAccuracy() && reading.accept(location.getSpeed(), location.hasSpeed(), location.getAccuracy(),
             location.hasSpeedAccuracy(), location.getSpeedAccuracyMetersPerSecond(), location.getElapsedRealtimeNanos()/1000000L, now);
-        if (accepted) { accuracy = location.getAccuracy(); status = "GPS connected"; drivePeak.observe(reading.mph(), true, now); savePeak(); }
+        if (accepted) { accuracy = location.getAccuracy(); status = "GPS connected"; drivePeak.observe(reading.mph(), true, now, reading.fixMs()); savePeak(); }
         else if (!reading.fresh(now)) { status = "GPS waiting for a fix"; }
     }
-    @Override public void onProviderDisabled(String provider) { reading.clear(); status = "GPS off · Settings"; }
+    @Override public void onProviderDisabled(String provider) { clearReading(); status = "GPS off · Settings"; }
     @Override public void onProviderEnabled(String provider) { if (active && !demo) startGps(); }
     @Override public void onStatusChanged(String provider, int value, Bundle extras) {}
 
@@ -424,8 +429,8 @@ public class MainActivity extends Activity implements LocationListener {
     }
     private void toggleDemo() {
         if (!demo && !driveSession.demoVisible()) return;
-        demo=!demo; reading.clear(); speedWarning.reset(); dial.clearWarningPulse(); audio.cancelChime();
-        if (demo) { demoMaximum = -1; stopGps(); demoStart=SystemClock.elapsedRealtime(); } else startGps();
+        demo=!demo; clearReading(); speedWarning.reset(); dial.clearWarningPulse(); audio.cancelChime();
+        if (demo) { demoStats = new DrivePeak(); stopGps(); demoStart=SystemClock.elapsedRealtime(); } else startGps();
         refreshDashboard(SystemClock.elapsedRealtime());
     }
     private void buildDashboard() {
@@ -552,7 +557,7 @@ public class MainActivity extends Activity implements LocationListener {
         setText(gpsButton,label);
         gpsButton.setContentDescription(demo ? "Return to live GPS" : fresh ? "GPS connected. Tap for GPS status." : "GPS unavailable. Tap to enable or retry.");
         setText(footerText,now<greetingUntil?DriveAudio.GREETING:demo?"Display preview only":fresh?(powered?"External power connected":"Running on battery"):"Use outdoors with a clear view of the sky");
-        if (demo && valid && Double.isFinite(speed) && speed >= 0) demoMaximum=Math.max(demoMaximum,speed);
-        dial.update(skin,speed,valid,demo ? demoMaximum : drivePeak.maximumMph(),demo,now);
+        if (demo) demoStats.observe(speed, true, now);
+        dial.update(skin,speed,valid,demo ? demoStats : drivePeak,demo,now);
     }
 }

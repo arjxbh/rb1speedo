@@ -21,6 +21,8 @@ final class DashboardDial extends View {
     private final Path peakPointer = new Path();
     private double maximum = -1;
     private boolean demoPeak;
+    private long shownMax = -1, shownAvg = -1, shownHundredths = -1;
+    private String speedStats, distanceStat;
     private Bitmap face;
     private DashboardSkin skin = DashboardSkin.RB1;
     private boolean valid;
@@ -35,14 +37,22 @@ final class DashboardDial extends View {
         pointer.moveTo(-86,-9); pointer.lineTo(330,-4);
         pointer.lineTo(367,0); pointer.lineTo(330,4); pointer.lineTo(-86,9); pointer.close();
     }
-    void update(DashboardSkin value, double speed, boolean valid, double maximum, boolean demoPeak, long now) {
+    void update(DashboardSkin value, double speed, boolean valid, DrivePeak stats, boolean demoPeak, long now) {
         if (skin != value) { skin=value; discardFace(); }
         this.valid=valid;
-        if (Double.compare(this.maximum,maximum)!=0 || this.demoPeak!=demoPeak) {
-            this.maximum=maximum; this.demoPeak=demoPeak;
-            boolean present=Double.isFinite(maximum) && maximum>=0;
-            setImportantForAccessibility(present ? View.IMPORTANT_FOR_ACCESSIBILITY_YES : View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            setContentDescription(present ? String.format(java.util.Locale.US, "%s maximum speed %.0f miles per hour", demoPeak ? "Demo" : "Current drive", maximum) : null);
+        maximum = stats.maximumMph();
+        long max = Math.round(maximum), avg = Math.round(stats.averageMph());
+        long hundredths = Math.round(stats.distanceMiles() * 100);
+        if (shownMax != max || shownAvg != avg || shownHundredths != hundredths || this.demoPeak != demoPeak) {
+            shownMax = max; shownAvg = avg; shownHundredths = hundredths; this.demoPeak = demoPeak;
+            String average = avg < 0 ? "—" : Long.toString(avg);
+            String miles = String.format(java.util.Locale.US, "%.2f", hundredths / 100.0);
+            speedStats = (demoPeak ? "Demo max " : "Max ") + max + " · Avg " + average + " mph";
+            distanceStat = "Distance " + miles + " mi";
+            setImportantForAccessibility(stats.active() ? View.IMPORTANT_FOR_ACCESSIBILITY_YES : View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            setContentDescription(stats.active() ? (demoPeak ? "Demo" : "Current drive") + " maximum speed " + max
+                + " miles per hour, average speed " + (avg < 0 ? "pending" : avg + " miles per hour")
+                + ", distance " + miles + " miles" : null);
         }
         float dt=previous==0?.033f:Math.min(.1f,(now-previous)/1000f); previous=now;
         float target=(float)Math.min(120,Math.max(0,speed));
@@ -189,7 +199,8 @@ final class DashboardDial extends View {
             reset(peakColor); canvas.drawPath(peakPointer,paint);
             reset(0xff05070a); paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(2); canvas.drawPath(peakPointer,paint);
             canvas.restore();
-            text(canvas,String.format(java.util.Locale.US, "%s %.0f mph", demoPeak ? "Demo max" : "Max", maximum),0,330,28,peakColor);
+            text(canvas,speedStats,0,320,28,peakColor);
+            text(canvas,distanceStat,0,355,28,peakColor);
         }
         canvas.restore();
     }

@@ -17,6 +17,7 @@ public final class SpeedReading {
         return true;
     }
     public boolean fresh(long nowMs) { return fixMs >= 0 && nowMs >= fixMs && nowMs - fixMs < MAX_AGE_MS; }
+    public long fixMs() { return fixMs; }
     public double mph() { return mph; }
     public void clear() { fixMs = -1; mph = 0; }
 }

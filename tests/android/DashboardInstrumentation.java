@@ -42,7 +42,7 @@ public final class DashboardInstrumentation extends Instrumentation {
         gauge.layout(0, 0, 900, 900);
         Bitmap idle = Bitmap.createBitmap(900, 900, Bitmap.Config.ARGB_8888);
         Bitmap frame = Bitmap.createBitmap(900, 900, Bitmap.Config.ARGB_8888);
-        gauge.update(DashboardSkin.RB1, 75, false, -1, false, 1000);
+        gauge.update(DashboardSkin.RB1, 75, false, new DrivePeak(), false, 1000);
         gauge.draw(new Canvas(idle));
         gauge.pulseWarning(1000);
         int early = warningEdge(gauge, idle, frame, 1100);
@@ -50,7 +50,7 @@ public final class DashboardInstrumentation extends Instrumentation {
         check(early > 427 && late < 450, "warning pulse must fit outside the bezel");
         if (android.animation.ValueAnimator.areAnimatorsEnabled())
             check(late > early, "warning pulse must expand outward");
-        gauge.update(DashboardSkin.RB1, 75, false, -1, false, 1950);
+        gauge.update(DashboardSkin.RB1, 75, false, new DrivePeak(), false, 1950);
         frame.eraseColor(Color.TRANSPARENT);
         gauge.draw(new Canvas(frame));
         check(idle.sameAs(frame), "gauge must return to its idle appearance");
@@ -59,7 +59,7 @@ public final class DashboardInstrumentation extends Instrumentation {
     }
 
     private static int warningEdge(DashboardDial gauge, Bitmap idle, Bitmap frame, long now) {
-        gauge.update(DashboardSkin.RB1, 75, false, -1, false, now);
+        gauge.update(DashboardSkin.RB1, 75, false, new DrivePeak(), false, now);
         frame.eraseColor(Color.TRANSPARENT);
         gauge.draw(new Canvas(frame));
         int edge = -1, strongest = 0;
@@ -86,7 +86,10 @@ public final class DashboardInstrumentation extends Instrumentation {
                 for(DashboardSkin skin:DashboardSkin.values()) {
                     DashboardDial gauge=new DashboardDial(activity);gauge.layout(0,0,900,900);
                     for(double peak:new double[]{80,150}) {
-                        gauge.update(skin,20,false,peak,false,SystemClock.elapsedRealtime());
+                        DrivePeak trip = new DrivePeak();
+                        trip.restore(peak, true, 1.25, 90000);
+                        gauge.update(skin,20,false,trip,false,SystemClock.elapsedRealtime());
+                        check(gauge.getContentDescription().toString().contains("average speed 50 miles per hour, distance 1.25 miles"), "trip metrics missing");
                         Bitmap bitmap=Bitmap.createBitmap(900,900,Bitmap.Config.ARGB_8888);gauge.draw(new Canvas(bitmap));
                         double angle=Math.toRadians(skin.start+Math.min(120,peak)*skin.sweep/120);
                         int pixel=bitmap.getPixel((int)Math.round(450+397*Math.cos(angle)),(int)Math.round(450+397*Math.sin(angle)));

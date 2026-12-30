@@ -19,6 +19,25 @@ public final class DrivePeakTest {
   p.observe(0,true,1010000);parked(p,1011000,1189000);check(p.active());p.observe(0,true,1190000);check(!p.active());
   p.restore(72,true);p.observe(0,true,1200000);p.restore(72,true);parked(p,1300000,1479000);check(p.active()&&p.maximumMph()==72);p.observe(0,true,1480000);check(!p.active());
   p.restore(Double.NaN,true);check(!p.active());
+  DrivePeak trip=new DrivePeak();
+  trip.observe(60,true,100,0);
+  trip.observe(60,true,900,0); // repaint of the same fix
+  check(trip.averageMph()<0 && trip.measuredMs()==0);
+  trip.observe(60,true,1100,1000);
+  trip.observe(0,true,3200,3000);
+  trip.observe(0,true,5100,5000);
+  check(trip.measuredMs()==5000 && Math.abs(trip.distanceMiles()-1.0/30)<1e-9);
+  check(Math.abs(trip.averageMph()-24)<1e-9);
+  trip.observe(60,true,11100,11000); // stale gap
+  trip.observe(0,false,11300);
+  trip.observe(60,true,11500,11400); // tracking resumed
+  check(trip.measuredMs()==5000);
+  DrivePeak restored=new DrivePeak();
+  restored.restore(trip.maximumMph(),trip.active(),trip.distanceMiles(),trip.measuredMs());
+  restored.observe(60,true,12000);
+  check(Math.abs(restored.averageMph()-24)<1e-9 && restored.measuredMs()==5000);
+  parked(restored,13000,193000);
+  check(!restored.active() && restored.distanceMiles()==0 && restored.averageMph()<0);
   System.out.println("DrivePeak: all checks passed");
  }
 }
