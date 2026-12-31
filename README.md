@@ -4,6 +4,11 @@ A native Android GPS speedometer with five JDM-inspired skins. A recessed analog
 
 An outer-scale pointer and **Max … mph** label retain the highest accepted GPS speed for the current drive. The first live speed above 1 mph starts a drive on battery or external power. The drive ends after three continuous minutes stopped (≤1 mph) and unplugged. Settings, rotation and reopening preserve the peak within the same phone boot. GPS loss or leaving the dashboard preserves the peak and restarts the stationary confirmation timer; speeds are only observed while the dashboard tracks GPS. The dial also shows average speed in mph and total distance in miles. Both use elapsed time between consecutive fresh GPS speed fixes, including observed stops. GPS gaps and time away from the dashboard are excluded. All three metrics share the same drive boundaries and survive reopening within the same boot. Demo tracks its own metrics. The pointer stops at 120 mph while the label retains the actual peak.
 
+**Maintenance minder.** In **Settings → Maintenance minder**, select miles or kilometers and enter the car’s current odometer. The estimate advances with accepted live GPS distance and can be corrected after untracked drives. Set the oil, engine air filter, tire rotation, transmission fluid, and coolant intervals from your vehicle’s service schedule. Enter the odometer at each last service. Cabin filter and brake fluid start at setup and come due after one and two calendar years respectively. Enter their actual last service dates if known.
+
+Amber dashboard lights appear when a reminder is due. Tap a light for details. After service, open the item in Maintenance minder and select **Serviced now**, **Serviced today**, or **Pressure checked**. The optional tire-pressure reminder uses Open-Meteo daily averages for your location rounded to 0.1°. A change of at least 10°C (18°F) compared with any of the previous seven days prompts a pressure check and stays lit until acknowledged. It requires GPS and internet access. [Weather data by Open-Meteo](https://open-meteo.com/)
+
+
 ## Dashboard skins
 
 Tap **Settings → Skins** in the header to choose a car-inspired dashboard. The app remembers your selection across restarts; canceling keeps the current skin.

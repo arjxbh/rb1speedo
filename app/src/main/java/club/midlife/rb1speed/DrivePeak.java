@@ -19,7 +19,8 @@ public final class DrivePeak {
     public void observe(double mph, boolean freshLive, long now) {
         observe(mph, freshLive, now, now);
     }
-    public void observe(double mph, boolean freshLive, long now, long fixMs) {
+    public double observe(double mph, boolean freshLive, long now, long fixMs) {
+        double addedMiles = 0;
         long oldParked = parkedSince;
         if (previous >= 0 && (now < previous || now - previous >= SpeedReading.MAX_AGE_MS)) parkedSince = -1;
         previous = now;
@@ -36,7 +37,8 @@ public final class DrivePeak {
                 if (fixMs != lastFix) {
                     long interval = fixMs - lastFix;
                     if (lastFix >= 0 && interval > 0 && interval < SpeedReading.MAX_AGE_MS) {
-                        miles += (lastMph + mph) * 0.5 * interval / 3600000.0;
+                        addedMiles = (lastMph + mph) * 0.5 * interval / 3600000.0;
+                        miles += addedMiles;
                         measuredMs += interval;
                         revision++;
                     }
@@ -53,6 +55,7 @@ public final class DrivePeak {
             }
         }
         if (oldParked != parkedSince) revision++;
+        return addedMiles;
     }
     public double maximumMph() { return maximum; }
     public double distanceMiles() { return miles; }

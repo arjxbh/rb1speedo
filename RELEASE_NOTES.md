@@ -1,1 +1,3 @@
-Every dashboard skin now shows average speed in mph and total distance in miles alongside the maximum speed for the current drive. The average includes stops with fresh GPS readings. Both new metrics exclude gaps in GPS coverage and reset when the drive ends.
+Open **Settings → Maintenance minder** while parked to enter your odometer in miles or kilometers and set your service intervals. Tap an amber dashboard light to see what is due. After service, reset the item in Maintenance minder.
+
+The optional tire-pressure reminder uses local weather to flag a temperature swing of 10°C (18°F) within a week.

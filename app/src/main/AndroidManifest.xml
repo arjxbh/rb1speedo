@@ -36,6 +36,7 @@
                 <data android:scheme="rb1speed" android:host="pair" />
             </intent-filter>
         </activity>
+        <activity android:name="club.midlife.rb1speed.MaintenanceActivity" android:exported="false" />
         <activity android:name="club.midlife.rb1speed.CameraDiagnosticsActivity" android:exported="false" />
         <activity android:name="club.midlife.rb1speed.DashcamActivity" android:exported="false" />
         <activity android:name="club.midlife.rb1speed.MainActivity" android:exported="true">

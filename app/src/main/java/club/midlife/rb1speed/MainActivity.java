@@ -41,6 +41,11 @@ public class MainActivity extends Activity implements LocationListener {
     private final SpeedReading reading = new SpeedReading();
     private final DriveSession driveSession = new DriveSession();
     private final DrivePeak drivePeak = new DrivePeak();
+    private Maintenance maintenance;
+    private PressureWeather pressureWeather;
+    private android.widget.HorizontalScrollView lampStrip;
+    private LinearLayout lamps;
+    private int lampMask = -1;
     private DrivePeak demoStats = new DrivePeak();
     private int savedPeakRevision = -1, bootCount = -1;
     private final SpeedWarning speedWarning = new SpeedWarning();
@@ -185,10 +190,10 @@ public class MainActivity extends Activity implements LocationListener {
             if (active) {
                 long now = SystemClock.elapsedRealtime();
                 if (debugText != null && now - debugRefreshAt >= 500) { debugRefreshAt = now; refreshDebug(); }
-                if (now - brightnessChecked >= 1000) { brightnessChecked = now; updateBrightness(); }
+                if (now - brightnessChecked >= 1000) { brightnessChecked = now; updateBrightness(); updateLamps(); }
                 boolean live = !demo && reading.fresh(now);
                 driveSession.update(reading.mph(), live, now);
-                drivePeak.observe(reading.mph(), live, now, reading.fixMs()); savePeak();
+                observeLive(live, now);
                 if (speedWarning.update(speedAt(now), demo || live, now)) {
                     dial.pulseWarning(now);
                     audio.playChime();
@@ -207,6 +212,8 @@ public class MainActivity extends Activity implements LocationListener {
         getWindow().setNavigationBarColor(Color.BLACK);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN |
             View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        maintenance = new Maintenance(this);
+        pressureWeather = new PressureWeather(handler);
         manager = (LocationManager)getSystemService(LOCATION_SERVICE);
         audio = new DriveAudio(this);
         if (state == null) audio.setLaunchVolume();
@@ -258,10 +265,18 @@ public class MainActivity extends Activity implements LocationListener {
     @Override public void onSaveInstanceState(Bundle state) {
         state.putBoolean("greetingShown", greetingShown); super.onSaveInstanceState(state);
     }
-    private void savePeak() {
+    private void observeLive(boolean fresh, long now) {
+        double miles = drivePeak.observe(reading.mph(), fresh, now, reading.fixMs());
+        savePeak(miles);
+    }
+    private void savePeak() { savePeak(0); }
+    private void savePeak(double miles) {
         if (savedPeakRevision == drivePeak.revision()) return;
         savedPeakRevision = drivePeak.revision();
-        getSharedPreferences("drivePeak", 0).edit().putInt("boot", bootCount)
+        android.content.SharedPreferences.Editor edit = maintenance.prefs.edit();
+        if (miles > 0 && maintenance.configured())
+            edit.putLong("odometer", Double.doubleToLongBits(maintenance.odometer() + miles));
+        edit.putInt("boot", bootCount)
             .putLong("maximum", Double.doubleToLongBits(drivePeak.maximumMph()))
             .putLong("miles", Double.doubleToLongBits(drivePeak.distanceMiles())).putLong("measuredMs", drivePeak.measuredMs())
             .putBoolean("active", drivePeak.active()).apply();
@@ -328,12 +343,13 @@ public class MainActivity extends Activity implements LocationListener {
     private void openSettings() {
         if (!driveSession.controlsVisible() || settingsDialog != null) return;
         settingsDialog = new AlertDialog.Builder(this).setTitle("Settings")
-            .setItems(new String[]{"Skins", "Camera & clips", "Aim camera · live preview", "Debug", "Updates"},
+            .setItems(new String[]{"Skins", "Camera & clips", "Aim camera · live preview", "Debug", "Updates", "Maintenance minder"},
                 new DialogInterface.OnClickListener() { public void onClick(DialogInterface dialog, int which) {
                     if (which == 0) openSkins();
                     else if (which == 1 || which == 2) startActivity(new Intent(MainActivity.this, DashcamActivity.class).putExtra("preview", which == 2));
                     else if (which == 3) openDebug();
-                    else openUpdates();
+                    else if (which == 4) openUpdates();
+                    else startActivity(new Intent(MainActivity.this, MaintenanceActivity.class));
                 }})
             .setNegativeButton("Close", null).create();
         settingsDialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
@@ -367,10 +383,11 @@ public class MainActivity extends Activity implements LocationListener {
     @Override public void onLocationChanged(Location location) {
         if (location.hasAccuracy() && location.getAccuracy() <= 1000) daylightLocation = new Location(location);
         if (demo) return;
+        if (location.hasAccuracy() && location.getAccuracy() <= 1000) pressureWeather.check(maintenance, location);
         long now = SystemClock.elapsedRealtime();
         boolean accepted = location.hasAccuracy() && reading.accept(location.getSpeed(), location.hasSpeed(), location.getAccuracy(),
             location.hasSpeedAccuracy(), location.getSpeedAccuracyMetersPerSecond(), location.getElapsedRealtimeNanos()/1000000L, now);
-        if (accepted) { accuracy = location.getAccuracy(); status = "GPS connected"; drivePeak.observe(reading.mph(), true, now, reading.fixMs()); savePeak(); }
+        if (accepted) { accuracy = location.getAccuracy(); status = "GPS connected"; observeLive(true, now); }
         else if (!reading.fresh(now)) { status = "GPS waiting for a fix"; }
     }
     @Override public void onProviderDisabled(String provider) { clearReading(); status = "GPS off · Settings"; }
@@ -456,7 +473,10 @@ public class MainActivity extends Activity implements LocationListener {
         body.setOrientation(landscape ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
         dashboard.addView(body,new LinearLayout.LayoutParams(-1,0,1));
         dial = new DashboardDial(this); dial.setTag("speed-gauge");
-        body.addView(dial,landscape ? new LinearLayout.LayoutParams(0,-1,1.45f) : new LinearLayout.LayoutParams(-1,0,1.55f));
+        LinearLayout instruments = new LinearLayout(this);
+        instruments.setOrientation(LinearLayout.VERTICAL);
+        body.addView(instruments, landscape ? new LinearLayout.LayoutParams(0,-1,1.45f) : new LinearLayout.LayoutParams(-1,0,1.55f));
+        instruments.addView(dial, new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout panel = new LinearLayout(this); panel.setOrientation(LinearLayout.VERTICAL);
         if (landscape) panel.setPadding(dp(16),0,0,0);
         body.addView(panel,landscape ? new LinearLayout.LayoutParams(0,-1,1) : new LinearLayout.LayoutParams(-1,0,1));
@@ -509,8 +529,39 @@ public class MainActivity extends Activity implements LocationListener {
         panel.addView(cameraControls, new LinearLayout.LayoutParams(-1, dp(56)));
         footerText=label(11,0xff8a9dad); footerText.setMaxLines(2);
         panel.addView(footerText,new LinearLayout.LayoutParams(-1,dp(28)));
+        lampStrip = new android.widget.HorizontalScrollView(this);
+        lamps = row();
+        lampStrip.addView(lamps); lampStrip.setVisibility(View.GONE);
+        instruments.addView(lampStrip, new LinearLayout.LayoutParams(-1, dp(48)));
+        lampMask = -1; updateLamps();
         setContentView(dashboard); dashboard.requestApplyInsets();
         refreshDashboard(SystemClock.elapsedRealtime());
+    }
+    private void updateLamps() {
+        int mask = 0;
+        java.time.LocalDate today = java.time.LocalDate.now();
+        MaintenanceItem[] items = MaintenanceItem.values();
+        for (MaintenanceItem item : items)
+            if (maintenance.due(item, today)) mask |= 1 << item.ordinal();
+        if (mask == lampMask) return;
+        lampMask = mask;
+        lamps.removeAllViews();
+        for (final MaintenanceItem item : items) {
+            if ((mask & (1 << item.ordinal())) == 0) continue;
+            android.widget.ImageButton lamp = new android.widget.ImageButton(this);
+            lamp.setImageResource(getResources().getIdentifier("minder_" + item.name().toLowerCase(Locale.US), "drawable", getPackageName()));
+            lamp.setBackgroundColor(0xff17130b); lamp.setPadding(dp(8), dp(8), dp(8), dp(8));
+            lamp.setContentDescription(item.title + " reminder. Tap for details.");
+            lamp.setTooltipText(item.title);
+            lamp.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    new AlertDialog.Builder(MainActivity.this).setTitle(item.title)
+                        .setMessage(maintenance.details(item)).setPositiveButton("Close", null).show();
+                }
+            });
+            lamps.addView(lamp, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        }
+        lampStrip.setVisibility(mask == 0 ? View.GONE : View.VISIBLE);
     }
     private String pendingCameraAction;
     private void startDashcam(String action) {
@@ -530,7 +581,7 @@ public class MainActivity extends Activity implements LocationListener {
         double speed=speedAt(now);
         dashboard.setBackgroundColor(skin.background);
         setText(carText,skin.title + "  /  " + skin.code);
-        settingsButton.setContentDescription("Settings: skins, camera, aiming preview, debug and updates");
+        settingsButton.setContentDescription("Settings: skins, camera, aiming preview, debug, updates and maintenance minder");
         settingsButton.setVisibility(driveSession.controlsVisible() ? View.VISIBLE : View.INVISIBLE);
         if (!driveSession.controlsVisible() && settingsDialog != null) settingsDialog.dismiss();
         boolean recording = DashcamService.recording();
