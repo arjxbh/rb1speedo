@@ -137,10 +137,17 @@ public final class DashboardInstrumentation extends Instrumentation {
                     check(Math.abs(peak.maximumMph()-95)<.01,"accepted GPS did not raise drive peak");
                     fix.setAccuracy(100);fix.setSpeed(60);fix.setElapsedRealtimeNanos(SystemClock.elapsedRealtimeNanos()+1);activity.onLocationChanged(fix);
                     check(Math.abs(peak.maximumMph()-95)<.01,"rejected GPS raised peak");
+                    android.widget.LinearLayout lamps = activity.findViewById(android.R.id.content).findViewWithTag("maintenance-lamps");
+                    int liveLamps = lamps.getChildCount();
                     java.lang.reflect.Method toggle=MainActivity.class.getDeclaredMethod("toggleDemo");toggle.setAccessible(true);toggle.invoke(activity);
                     DashboardDial dial=(DashboardDial)activity.findViewById(android.R.id.content).findViewWithTag("speed-gauge");
                     check(dial.getContentDescription().toString().startsWith("Demo maximum"),"demo peak not separate");
+                    check(lamps.getChildCount() == MaintenanceItem.values().length, "demo should show every maintenance lamp");
+                    for (int i = 0; i < lamps.getChildCount(); i++) {
+                        check(lamps.getChildAt(i).isClickable() && lamps.getChildAt(i).getContentDescription().toString().startsWith("Demo:"), "demo lamp details missing");
+                    }
                     toggle.invoke(activity);
+                    check(lamps.getChildCount() == liveLamps, "demo lamps persisted in live mode");
                     check(dial.getContentDescription().toString().contains("Current drive maximum speed 95"),"demo changed real peak");
                 } catch(ReflectiveOperationException e){throw new AssertionError(e);}
             }});

@@ -46,6 +46,7 @@ public class MainActivity extends Activity implements LocationListener {
     private android.widget.HorizontalScrollView lampStrip;
     private LinearLayout lamps;
     private int lampMask = -1;
+    private boolean previewLamps;
     private DrivePeak demoStats = new DrivePeak();
     private int savedPeakRevision = -1, bootCount = -1;
     private final SpeedWarning speedWarning = new SpeedWarning();
@@ -293,7 +294,7 @@ public class MainActivity extends Activity implements LocationListener {
         catch (SecurityException e) { status = "Enable precise location"; }
     }
     private void action() {
-        if (demo) { demo = false; clearReading(); startGps(); return; }
+        if (demo) { toggleDemo(); return; }
         if (!permitted()) {
             if (asked && !shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)) {
                 startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
@@ -530,7 +531,10 @@ public class MainActivity extends Activity implements LocationListener {
         footerText=label(11,0xff8a9dad); footerText.setMaxLines(2);
         panel.addView(footerText,new LinearLayout.LayoutParams(-1,dp(28)));
         lampStrip = new android.widget.HorizontalScrollView(this);
+        lampStrip.setFillViewport(true);
         lamps = row();
+        lamps.setGravity(Gravity.CENTER);
+        lamps.setTag("maintenance-lamps");
         lampStrip.addView(lamps); lampStrip.setVisibility(View.GONE);
         instruments.addView(lampStrip, new LinearLayout.LayoutParams(-1, dp(48)));
         lampMask = -1; updateLamps();
@@ -542,21 +546,24 @@ public class MainActivity extends Activity implements LocationListener {
         java.time.LocalDate today = java.time.LocalDate.now();
         MaintenanceItem[] items = MaintenanceItem.values();
         for (MaintenanceItem item : items)
-            if (maintenance.due(item, today)) mask |= 1 << item.ordinal();
-        if (mask == lampMask) return;
+            if (demo || maintenance.due(item, today)) mask |= 1 << item.ordinal();
+        if (mask == lampMask && previewLamps == demo) return;
+        previewLamps = demo;
         lampMask = mask;
         lamps.removeAllViews();
         for (final MaintenanceItem item : items) {
             if ((mask & (1 << item.ordinal())) == 0) continue;
-            android.widget.ImageButton lamp = new android.widget.ImageButton(this);
+            android.widget.ImageButton lamp = new android.widget.ImageButton(this, null, android.R.attr.borderlessButtonStyle);
             lamp.setImageResource(getResources().getIdentifier("minder_" + item.name().toLowerCase(Locale.US), "drawable", getPackageName()));
-            lamp.setBackgroundColor(0xff17130b); lamp.setPadding(dp(8), dp(8), dp(8), dp(8));
-            lamp.setContentDescription(item.title + " reminder. Tap for details.");
+            lamp.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x44ffbf49), null, null));
+            lamp.setPadding(dp(10), dp(10), dp(10), dp(10));
+            lamp.setContentDescription((demo ? "Demo: " : "") + item.title + " reminder. Tap for details.");
             lamp.setTooltipText(item.title);
             lamp.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
                     new AlertDialog.Builder(MainActivity.this).setTitle(item.title)
-                        .setMessage(maintenance.details(item)).setPositiveButton("Close", null).show();
+                        .setMessage(demo ? item.previewDetails() : maintenance.details(item)).setPositiveButton("Close", null).show();
                 }
             });
             lamps.addView(lamp, new LinearLayout.LayoutParams(dp(48), dp(48)));
@@ -577,6 +584,7 @@ public class MainActivity extends Activity implements LocationListener {
         }
     }
     private void refreshDashboard(long now) {
+        if (previewLamps != demo) updateLamps();
         boolean fresh=reading.fresh(now), valid=demo||fresh;
         double speed=speedAt(now);
         dashboard.setBackgroundColor(skin.background);

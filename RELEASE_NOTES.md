@@ -1,3 +1,3 @@
-Open **Settings → Maintenance minder** while parked to enter your odometer in miles or kilometers and set your service intervals. Tap an amber dashboard light to see what is due. After service, reset the item in Maintenance minder.
+Maintenance reminder icons now sit directly on the dashboard with a ripple when tapped.
 
-The optional tire-pressure reminder uses local weather to flag a temperature swing of 10°C (18°F) within a week.
+Tap **Demo** to preview all eight indicators. Swipe the row on narrow screens and tap any icon to see what triggers it. Exiting Demo returns to your actual reminders.
